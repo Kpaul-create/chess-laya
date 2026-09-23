@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess vs Hybrid AI</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:#0f0f1a;color:#e0e0e0;font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:100%;background:#16213e;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2a2a4a}
+header h1{font-size:1.15rem;letter-spacing:2px;color:#00e5ff}
+header small{color:#555;font-size:.75rem}
+main{display:flex;gap:20px;padding:20px 16px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%;max-width:1060px}
+#board-col{display:flex;flex-direction:column;align-items:center;gap:6px}
+#captures-top,#captures-bot{width:480px;min-height:26px;display:flex;align-items:center;gap:2px}
+#board-wrap{position:relative;width:480px;height:480px;border:2px solid #444;border-radius:3px;flex-shrink:0;overflow:hidden}
+#board{width:480px;height:480px;position:relative;display:block}
+.sq{width:60px;height:60px;position:absolute;cursor:pointer}
+.sq.light{background:#f0d9b5}.sq.dark{background:#b58863}
+.sq.sel{outline:3px solid #00e5ff;outline-offset:-3px;z-index:3}
+.sq.last-from{background:rgba(255,210,0,.45)!important}
+.sq.last-to{background:rgba(255,210,0,.65)!important}
+.sq.in-check{background:rgba(255,50,50,.7)!important}
+.dot{position:absolute;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.25);top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2}
+.cap-ring{position:absolute;inset:3px;border-radius:50%;border:4px solid rgba(0,0,0,.25);pointer-events:none;z-index:2}
+.lbl-r{position:absolute;top:2px;left:3px;font-size:.58rem;font-weight:700;color:rgba(0,0,0,.4);pointer-events:none;z-index:1}
+.sq.dark .lbl-r{color:rgba(255,255,255,.4)}
+.lbl-f{position:absolute;bottom:2px;right:3px;font-size:.58rem;font-weight:700;color:rgba(0,0,0,.4);pointer-events:none;z-index:1}
+.sq.dark .lbl-f{color:rgba(255,255,255,.4)}
+.piece{width:52px;height:52px;position:absolute;top:4px;left:4px;pointer-events:none;z-index:4;will-change:transform}
+.piece.anim{transition:top .17s cubic-bezier(.4,0,.2,1),left .17s cubic-bezier(.4,0,.2,1);z-index:10}
+#overlay{display:none;position:absolute;inset:0;background:rgba(0,0,0,.55);align-items:center;justify-content:center;z-index:20;flex-direction:column;gap:14px}
+#overlay.on{display:flex}
+.spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.15);border-top-color:#00e5ff;border-radius:50%;animation:spin .7s linear infinite}
+#stage-txt{color:#adf;font-size:.76rem;text-align:center;padding:0 16px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#status-bar{width:480px;background:#16213e;border-radius:8px;padding:9px 14px;display:flex;justify-content:space-between;align-items:center;font-size:.88rem}
+#status-text{color:#00e5ff;font-weight:600}
+#side{display:flex;flex-direction:column;gap:12px;width:240px}
+.box{background:#16213e;border-radius:10px;padding:14px}
+.box h3{font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:#555;margin-bottom:10px}
+.timer-row{display:flex;justify-content:space-between;align-items:center;background:#0d1b35;border-radius:6px;padding:8px 12px;margin-bottom:6px;border:1px solid transparent}
+.timer-row.active{border-color:#00e5ff}
+.timer-label{font-size:.78rem;color:#888}
+.timer-val{font-size:1.05rem;font-weight:bold;font-variant-numeric:tabular-nums}
+.erow{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:6px;margin-bottom:5px;border:1px solid transparent}
+.erow.mm{background:#1a1a0d;border-color:#3a3a1a}
+.erow.ly{background:#0d1b2d;border-color:#1a3a5a}
+.erow.gm{background:#1a0d1a;border-color:#3a1a3a}
+.erow.fn{background:#0d2d1a;border-color:#1a5a2a;margin-top:8px}
+.elabel{font-size:.72rem;color:#666}
+.emove{font-size:.88rem;font-weight:700;font-family:monospace;color:#e0e0e0}
+.emove.pending{color:#333;font-style:italic}
+.emove.final{color:#00e5ff}
+.a-row{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:#0d1b35;border-radius:5px;font-size:.76rem;margin-bottom:4px}
+.a-label{color:#555}.a-val{font-weight:600}
+.tag{padding:1px 6px;border-radius:8px;font-size:.65rem;font-weight:700;text-transform:uppercase}
+.tag.positional,.tag.development{background:#0d1f35;color:#74c0fc}
+.tag.checkmate,.tag.checkmate_threat,.tag.fork,.tag.win_material,.tag.capture_gain,.tag.threat,.tag.pin_or_skewer{background:#0d2d1a;color:#69db7c}
+.tag.inaccuracy{background:#2d2000;color:#ffd43b}
+.tag.blunder{background:#3d1515;color:#ff6b6b}
+.tag.pin_skewer{background:#1a1a3d;color:#b197fc}
+.tag.unknown{background:#222;color:#555}
+.forced-yes{color:#69db7c;font-weight:700}.forced-no{color:#444}
+#move-list{max-height:140px;overflow-y:auto;display:grid;grid-template-columns:24px 1fr 1fr;gap:2px 4px;font-size:.8rem;align-items:center}
+#move-list::-webkit-scrollbar{width:3px}
+#move-list::-webkit-scrollbar-thumb{background:#333}
+.mn{color:#555;font-size:.72rem}
+.ms{padding:2px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms.w{color:#fff}.ms.b{color:#aaa}.ms.cur{background:#0f3460;color:#00e5ff}
+#controls{display:flex;flex-direction:column;gap:7px}
+button{width:100%;padding:9px;border:none;border-radius:7px;background:#0f3460;color:#e0e0e0;cursor:pointer;font-size:.85rem;transition:background .15s}
+button:hover{background:#1a4a8a}
+button.red{background:#3d1515;color:#ff6b6b}
+button.red:hover{background:#5a1f1f}
+#modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100;align-items:center;justify-content:center}
+#modal-bg.on{display:flex}
+#modal{background:#16213e;border-radius:14px;padding:36px 40px;text-align:center;max-width:320px;width:90%;border:1px solid #2a2a4a}
+#modal h2{font-size:1.5rem;margin-bottom:8px}
+#modal p{color:#777;margin-bottom:22px;font-size:.88rem}
+#modal button{background:#00e5ff;color:#000;font-weight:bold;max-width:150px;margin:0 auto}
+#modal button:hover{background:#00b8cc}
+</style>
+</head>
+<body>
+<header>
+  <h1>&#9822; CHESS vs HYBRID AI</h1>
+  <small>Minimax (instant) + Laya + Gemini &middot; parallel consensus</small>
+</header>
+<main>
+  <div id="board-col">
+    <div id="captures-top"></div>
+    <div id="board-wrap">
+      <div id="board"></div>
+      <div id="overlay"><div class="spinner"></div><span id="stage-txt"></span></div>
+    </div>
+    <div id="captures-bot"></div>
+    <div id="status-bar"><span id="status-text">Your move (White)</span></div>
+  </div>
+  <div id="side">
+    <div class="box">
+      <h3>&#9201; Time</h3>
+      <div class="timer-row" id="tr-b"><span class="timer-label">AI (Black)</span><span class="timer-val" id="tv-b">10:00</span></div>
+      <div class="timer-row active" id="tr-w"><span class="timer-label">You (White)</span><span class="timer-val" id="tv-w">10:00</span></div>
+    </div>
+    <div class="box">
+      <h3>&#129504; Engine Votes</h3>
+      <div class="erow mm"><span class="elabel">&#9881; Minimax</span><span class="emove" id="e-mm">—</span></div>
+      <div class="erow ly"><span class="elabel">&#128200; Laya</span><span class="emove pending" id="e-laya">—</span></div>
+      <div class="erow gm"><span class="elabel">&#10024; Gemini</span><span class="emove pending" id="e-gem">—</span></div>
+      <div class="erow fn"><span class="elabel" style="color:#aaa">&#9654; Played</span><span class="emove final" id="e-final">—</span></div>
+    </div>
+    <div class="box">
+      <h3>&#128202; Laya Analysis</h3>
+      <div class="a-row"><span class="a-label">Tactical focus</span><span class="a-val" id="a-tactic"><span class="tag positional">—</span></span></div>
+      <div class="a-row"><span class="a-label">Forced tactic</span><span class="a-val" id="a-forced"><span class="forced-no">—</span></span></div>
+      <div class="a-row"><span class="a-label">Candidates</span><span class="a-val" id="a-cands">—</span></div>
+    </div>
+    <div class="box">
+      <h3>&#128203; Moves</h3>
+      <div id="move-list"></div>
+    </div>
+    <div class="box">
+      <h3>&#9881; Controls</h3>
+      <div id="controls">
+        <button onclick="newGame()">New Game</button>
+        <button onclick="flipBoard()">Flip Board</button>
+        <button class="red" onclick="resign()">Resign</button>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="modal-bg"><div id="modal"><h2 id="m-title"></h2><p id="m-body"></p><button onclick="newGame()">Play Again</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+var PURL = function(c,t){return 'https://lichess1.org/assets/piece/cburnett/'+c+t.toUpperCase()+'.svg';};
+var SQ = 60;
+var game, sel, legal, lastMove, flipped=false;
+var moves=[], cap={w:[],b:[]}, hist=[], lastUci=null;
+var timers={w:600,b:600}, tick=null;
+var gid=Date.now().toString(), apoll=null;
+var busy=false;
+
+function sqXY(sq){
+  var f=sq.charCodeAt(0)-97, r=parseInt(sq[1])-1;
+  return {x:(flipped?7-f:f)*SQ, y:(flipped?r:7-r)*SQ};
+}
+
+/* ── Timers ── */
+function startTimer(s){
+  stopTimer();
+  document.getElementById('tr-w').className='timer-row'+(s==='w'?' active':'');
+  document.getElementById('tr-b').className='timer-row'+(s==='b'?' active':'');
+  tick=setInterval(function(){
+    timers[s]--; renderTimers();
+    if(timers[s]<=0){stopTimer();showModal("Time's up!",s==='w'?'AI wins on time.':'You win on time!');}
+  },1000);
+}
+function stopTimer(){clearInterval(tick);tick=null;document.getElementById('tr-w').className='timer-row';document.getElementById('tr-b').className='timer-row';}
+function renderTimers(){
+  ['w','b'].forEach(function(s){var t=timers[s],el=document.getElementById('tv-'+s);el.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');el.style.color=t<30?'#ff6b6b':'#e0e0e0';});
+}
+
+/* ── New game ── */
+function newGame(){
+  game=new Chess(); sel=null; legal=[]; lastMove=null; lastUci=null;
+  moves=[]; cap={w:[],b:[]}; hist=[]; timers={w:600,b:600}; busy=false;
+  gid=Date.now().toString(); clearInterval(apoll); apoll=null;
+  document.getElementById('modal-bg').classList.remove('on');
+  resetPanels(); renderTimers(); renderMoves(); renderCap();
+  startTimer('w'); setStatus('Your move (White)'); render();
+}
+
+function resetPanels(){
+  ['e-mm','e-laya','e-gem','e-final'].forEach(function(id){var el=document.getElementById(id);el.textContent='—';el.className='emove'+(id==='e-final'?' final':'');});
+  document.getElementById('a-tactic').innerHTML='<span class="tag positional">—</span>';
+  document.getElementById('a-forced').innerHTML='<span class="forced-no">—</span>';
+  document.getElementById('a-cands').textContent='—';
+}
+
+/* ── Render board ── */
+function render(){
+  var b=document.getElementById('board'); b.innerHTML='';
+  var checkSq=null;
+  if(game.in_check()){
+    var t=game.turn();
+    outer:for(var r=0;r<8;r++)for(var f=0;f<8;f++){var s=String.fromCharCode(97+f)+(r+1),p=game.get(s);if(p&&p.type==='k'&&p.color===t){checkSq=s;break outer;}}
+  }
+  for(var rank=0;rank<8;rank++){
+    for(var file=0;file<8;file++){
+      var sq=String.fromCharCode(97+file)+(rank+1);
+      var pos=sqXY(sq);
+      var isLight=(file+rank)%2!==0;
+      var div=document.createElement('div');
+      div.className='sq '+(isLight?'light':'dark');
+      div.style.left=pos.x+'px'; div.style.top=pos.y+'px';
+      if(lastMove&&sq===lastMove.from) div.classList.add('last-from');
+      if(lastMove&&sq===lastMove.to)   div.classList.add('last-to');
+      if(sq===checkSq)                 div.classList.add('in-check');
+      if(sel===sq)                     div.classList.add('sel');
+      if(file===(flipped?7:0)){var rl=document.createElement('span');rl.className='lbl-r';rl.textContent=rank+1;div.appendChild(rl);}
+      if(rank===(flipped?7:0)){var fl=document.createElement('span');fl.className='lbl-f';fl.textContent=String.fromCharCode(97+file);div.appendChild(fl);}
+      if(legal.indexOf(sq)>=0){
+        var ind=document.createElement('div');
+        ind.className=game.get(sq)?'cap-ring':'dot';
+        div.appendChild(ind);
+      }
+      div.addEventListener('click',(function(sq){return function(){onSqClick(sq);};})(sq));
+      b.appendChild(div);
+    }
+  }
+  /* pieces */
+  for(var rank=0;rank<8;rank++){
+    for(var file=0;file<8;file++){
+      var sq=String.fromCharCode(97+file)+(rank+1);
+      var piece=game.get(sq); if(!piece) continue;
+      var pos=sqXY(sq);
+      var img=document.createElement('img');
+      img.src=PURL(piece.color,piece.type);
+      img.className='piece'; img.draggable=false;
+      img.style.left=pos.x+'px'; img.style.top=pos.y+'px';
+      img.dataset.sq=sq;
+      b.appendChild(img);
+    }
+  }
+}
+
+/* ── Animate a piece from one square to another, then call cb ── */
+function animMove(fromSq, toSq, cb){
+  var b=document.getElementById('board');
+  var imgs=b.querySelectorAll('.piece');
+  var el=null;
+  for(var i=0;i<imgs.length;i++){if(imgs[i].dataset.sq===fromSq){el=imgs[i];break;}}
+  if(!el){cb();return;}
+  var tp=sqXY(toSq);
+  el.classList.add('anim');
+  el.style.left=tp.x+'px';
+  el.style.top=tp.y+'px';
+  setTimeout(cb, 200);
+}
+
+/* ── Click handler ── */
+function onSqClick(sq){
+  if(busy||game.turn()!=='w'||game.game_over()) return;
+  if(sel){
+    if(legal.indexOf(sq)>=0){
+      busy=true;
+      var from=sel; sel=null; legal=[];
+      render(); /* re-render to clear selection, pieces still visible */
+      animMove(from, sq, function(){
+        var mv=game.move({from:from,to:sq,promotion:'q'});
+        if(!mv){busy=false;render();return;}
+        lastUci=mv.from+mv.to+(mv.promotion||'');
+        hist.push(mv.san);
+        recMove(mv); lastMove={from:from,to:sq};
+        render();
+        if(game.game_over()){endGame();busy=false;return;}
+        stopTimer(); setStatus('AI is thinking...');
+        document.getElementById('overlay').classList.add('on');
+        doAIMove();
+      });
+      return;
+    }
+    sel=null; legal=[];
+    var p=game.get(sq);
+    if(p&&p.color==='w'){sel=sq;legal=game.moves({square:sq,verbose:true}).map(function(m){return m.to;});}
+    render(); return;
+  }
+  var piece=game.get(sq);
+  if(piece&&piece.color==='w'){sel=sq;legal=game.moves({square:sq,verbose:true}).map(function(m){return m.to;});}
+  render();
+}
+
+/* ── AI move ── */
+var STAGES=['Laya: routing tactics...','Gemini: analyzing...','Updating consensus...'];
+var si=0, st=null;
+function doAIMove(){
+  si=0; document.getElementById('stage-txt').textContent=STAGES[0];
+  st=setInterval(function(){si=(si+1)%STAGES.length;document.getElementById('stage-txt').textContent=STAGES[si];},1400);
+  fetch('/move',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({fen:game.fen(),history:hist,game_id:gid})})
+  .then(function(r){return r.json();})
+  .then(function(data){
+    if(data.error)throw new Error(data.error);
+    var from=data.move.slice(0,2),to=data.move.slice(2,4),promo=data.move[4]||'q';
+    document.getElementById('e-mm').textContent=data.san;
+    document.getElementById('e-final').textContent=data.san;
+    document.getElementById('e-laya').textContent='analyzing...'; document.getElementById('e-laya').className='emove pending';
+    document.getElementById('e-gem').textContent='analyzing...';  document.getElementById('e-gem').className='emove pending';
+    animMove(from, to, function(){
+      var mv=game.move({from:from,to:to,promotion:promo});
+      if(mv){hist.push(mv.san);recMove(mv);lastMove={from:from,to:to};}
+      clearInterval(st); document.getElementById('stage-txt').textContent='';
+      document.getElementById('overlay').classList.remove('on');
+      busy=false;
+      if(game.game_over()){endGame();return;}
+      if(game.in_check())setStatus('Check! Your move.');
+      else setStatus('Your move (White)');
+      startTimer('w'); render();
+      clearInterval(apoll); apoll=setInterval(pollAnalysis,1500);
+    });
+  })
+  .catch(function(e){
+    clearInterval(st); document.getElementById('overlay').classList.remove('on');
+    busy=false; setStatus('Error: '+e.message); startTimer('w');
+  });
+}
+
+function pollAnalysis(){
+  fetch('/analysis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({game_id:gid})})
+  .then(function(r){return r.json();})
+  .then(function(d){
+    if(!d.ready) return;
+    clearInterval(apoll); apoll=null;
+    var a=d.laya_info||{};
+    document.getElementById('e-laya').textContent=d.laya||'?'; document.getElementById('e-laya').className='emove';
+    document.getElementById('e-gem').textContent=d.gemini||'?';  document.getElementById('e-gem').className='emove';
+    document.getElementById('a-tactic').innerHTML='<span class="tag '+(a.tactic||'positional')+'">'+(a.tactic||'—').replace(/_/g,' ')+'</span>';
+    document.getElementById('a-forced').innerHTML=a.forced?'<span class="forced-yes">YES &#9889;</span>':'<span class="forced-no">no</span>';
+    document.getElementById('a-cands').textContent=a.candidates||'—';
+  }).catch(function(){clearInterval(apoll);apoll=null;});
+}
+
+function recMove(mv){moves.push({san:mv.san,color:mv.color});if(mv.captured)cap[mv.color].push(mv.captured);renderMoves();renderCap();}
+function renderMoves(){
+  var el=document.getElementById('move-list');el.innerHTML='';
+  for(var i=0;i<moves.length;i+=2){
+    var n=document.createElement('span');n.className='mn';n.textContent=(i/2+1)+'.';el.appendChild(n);
+    var w=document.createElement('span');w.className='ms w'+(i===moves.length-1?' cur':'');w.textContent=moves[i].san;el.appendChild(w);
+    var bel=document.createElement('span');bel.className='ms b'+(i+1===moves.length-1?' cur':'');bel.textContent=moves[i+1]?moves[i+1].san:'';el.appendChild(bel);
+  }
+  el.scrollTop=el.scrollHeight;
+}
+var ORD='qrbnp';
+function renderCap(){
+  var wc=cap.w.slice().sort(function(a,b){return ORD.indexOf(a)-ORD.indexOf(b);});
+  document.getElementById('captures-top').innerHTML=wc.map(function(p){return '<img src="'+PURL('b',p)+'" style="width:22px;height:22px">';}).join('');
+  var bc=cap.b.slice().sort(function(a,b){return ORD.indexOf(a)-ORD.indexOf(b);});
+  document.getElementById('captures-bot').innerHTML=bc.map(function(p){return '<img src="'+PURL('w',p)+'" style="width:22px;height:22px">';}).join('');
+}
+function endGame(){
+  stopTimer();render();
+  var t,bd;
+  if(game.in_checkmate()){t=game.turn()==='w'?'AI wins!':'You win!';bd='Checkmate.';}
+  else if(game.in_stalemate()){t='Draw';bd='Stalemate.';}
+  else if(game.in_threefold_repetition()){t='Draw';bd='Threefold repetition.';}
+  else if(game.insufficient_material()){t='Draw';bd='Insufficient material.';}
+  else{t='Game Over';bd=game.result();}
+  showModal(t,bd);
+}
+function showModal(t,b){document.getElementById('m-title').textContent=t;document.getElementById('m-body').textContent=b;document.getElementById('modal-bg').classList.add('on');}
+function resign(){stopTimer();showModal('You resigned','AI wins.');}
+function flipBoard(){flipped=!flipped;render();}
+function setStatus(m){document.getElementById('status-text').textContent=m;}
+newGame();
+</script>
+</body>
+</html>
