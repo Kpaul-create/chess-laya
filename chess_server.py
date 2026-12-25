@@ -302,7 +302,9 @@ def run_gemini(board, move_history, laya_san, mm_san, laya_info):
     client = get_gemini()
     if not client:
         return None, "no key"
-    legal_sans = [board.san(m) for m in board.legal_moves]
+    # Gemini supplies a recommendation, not an authority on chess legality.
+    legal_by_san = {board.san(m): m for m in board.legal_moves}
+    legal_sans = list(legal_by_san)
     history_str = " ".join(move_history[-16:]) if move_history else "game start"
     prompt = (
         "You are a grandmaster chess engine playing as Black. Your ONLY goal is to WIN.\n\n"
@@ -319,14 +321,18 @@ def run_gemini(board, move_history, laya_san, mm_san, laya_info):
     )
     try:
         resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-        raw = resp.text.strip().split()[0].rstrip(".,!?")
-        for m in board.legal_moves:
-            if board.san(m) == raw:
-                return m, raw
-        return board.parse_san(raw), raw
+        if not isinstance(resp.text, str) or not resp.text.strip():
+            return None, "No recommendation"
+        # Unwrap a single Markdown-style move and harmless annotation marks;
+        # do not parse arbitrary text or accept python-chess null moves.
+        raw = resp.text.strip().strip("`").strip().rstrip("!?")
+        move = legal_by_san.get(raw)
+        if move is None or move not in board.legal_moves:
+            return None, "Rejected: invalid recommendation"
+        return move, board.san(move)
     except Exception as e:
-        print("Gemini error:", e)
-        return None, str(e)
+        print("Gemini error:", type(e).__name__)
+        return None, "Gemini unavailable"
 
 
 # ── Consensus — all three run in parallel ─────────────────────────────────
@@ -407,3 +413,4 @@ if __name__ == "__main__":
     print("\n  Chess vs Hybrid AI  --  http://localhost:5050")
     print(f"  Gemini: {'ready' if GEMINI_API_KEY else 'no key in .env'}\n")
     app.run(host="0.0.0.0", port=5050, debug=False)
+
